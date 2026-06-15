@@ -15,72 +15,59 @@ Equifax has historically faced an IT-heavy bottleneck, requiring **3–9 months*
 
 ## 2. End-to-End System Architecture Flowchart
 
-The following procedural flowchart represents our exact execution pipeline. It is structured with procedural execution steps, dotted side-callouts for AI predicates/client pools, central validation diamonds, and distinct green/red operational endpoints.
+The following procedural flowchart represents the clean self-service business user workflow:
 
 ```mermaid
 graph TD
-    Start([Start: User Accesses Self-Service Portal]) --> SelectUI
+    %% Executive Business Flow
+    Start([User Accesses DoCX Portal]) --> Upload
+    Upload[Uploads Document <br><i>Dispute Form, I-9, or Unregistered Doc</i>] --> Engine
+    Engine[Selects Extraction Track] --> Branch{Which AI Track?}
     
-    SelectUI[User Selects Extraction Engine & Uploads Document]
+    %% Gemini Track
+    Branch -->|Gemini API| Gemini[<b>Gemini On-The-Fly Extractor</b> <br> Instant Auto-Schema & Entity Extraction]
     
-    SelectUI -.->|GCS Object Tagging| Tag[Appends Mechanism & BU Tags to GCS Filename]
-    Tag --> Event[GCS Finalized Event Triggers Serverless Cloud Function]
+    %% Document AI Track
+    Branch -->|Document AI| Classify[<b>Document AI Classifier</b> <br> Auto-Detect Document Class]
+    Classify --> DocAIBranch{Classified Type?}
     
-    Event --> Branch{Selected Extraction Track?}
+    DocAIBranch -->|Dispute Form| Dispute[<b>Specialized Dispute Extractor</b>]
+    DocAIBranch -->|I-9 Form| I9[<b>Specialized I-9 Extractor</b>]
+    DocAIBranch -->|New Document Type| CDE[<b>Automated CDE Extractor</b> <br> Auto-Processor Creation & Training]
     
-    %% Track 1: Gemini On-The-Fly Dynamic Extractor
-    Branch -->|Track 1: Gemini API| Gem1[Analyze Document Bytes via Gemini 3.0 Pro]
-    Gem1 -.->|Agentic API Call| GemPred[Autonomously Infer Logical Business Schema]
-    Gem1 --> Gem2[Dynamically Extract Structured JSON & Self-Score Confidence]
-    Gem2 --> Eval{Overall Confidence >= Threshold?}
-
-    %% Track 2: Document AI Automated CDE & Pre-Trained Track
-    Branch -->|Track 2: Document AI| DocAI1[Invoke DocAI Custom Classifier Endpoint]
-    DocAI1 -.->|gRPC Client Pool| DocAIPred[Determine Document Class: Dispute vs I-9]
-    DocAI1 --> DocAIClass{Recognized Document Class?}
+    Gemini --> Score[Self-Evaluates Extraction Confidence Score]
+    Dispute --> Score
+    I9 --> Score
+    CDE --> Score
     
-    DocAIClass -->|Dispute Form| Dedicated1[Invoke Specialized Dispute Extractor Endpoint]
-    DocAIClass -->|I-9 Form| Dedicated2[Invoke Specialized I-9 Extractor Endpoint]
-    DocAIClass -->|New / Unregistered Type| Programmatic[Programmatically Invoke create_processor API]
+    Score --> Eval{Confidence <br> Score >= 90%?}
     
-    Programmatic -.->|DocAI GenAI Capability| AutomatedCDE[Instantiate Custom CDE Engine, Auto-Label & Extract]
+    Eval -->|Pass| Pass[🟢 **PASS** <br> Stream Structured Data Downstream]
+    Eval -->|Review Required| Quarantine[🔴 **REVIEW** <br> Route to Human-in-the-Loop Queue]
     
-    Dedicated1 --> DocScores[Aggregate Extracted Fields & Compute Mean Confidence]
-    Dedicated2 --> DocScores
-    AutomatedCDE --> DocScores
+    Pass --> End([Done: Portal Shows Clean Extracted Entities])
+    Quarantine --> End
     
-    DocScores --> Eval
-    
-    %% Confidence Evaluation Diamond
-    Eval -->|Passed >= 90%| Pass[Green PASS: Stream Structured Row to BigQuery Table]
-    Eval -->|Not Passed < 90%| Quarantine[Red FAIL: Duplicate Document to HITL Review Queue]
-    Quarantine --> FailBQ[Stream Extracted Row & Low-Confidence Flags to BigQuery]
-    
-    Pass --> Join([End: UI Live Stepper Completes & Renders Extracted Data])
-    FailBQ --> Join
-    
-    %% Styling to match premium reference aesthetics
-    style Start fill:#22c55e,stroke:#16a34a,stroke-width:2px,color:#fff
-    style SelectUI fill:#fef08a,stroke:#ca8a04,stroke-width:1px,color:#854d0e
-    style Gem1 fill:#fef08a,stroke:#ca8a04,stroke-width:1px,color:#854d0e
-    style Gem2 fill:#fef08a,stroke:#ca8a04,stroke-width:1px,color:#854d0e
-    style DocAI1 fill:#fef08a,stroke:#ca8a04,stroke-width:1px,color:#854d0e
-    style Programmatic fill:#fef08a,stroke:#ca8a04,stroke-width:1px,color:#854d0e
-    style Dedicated1 fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
-    style Dedicated2 fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
-    
-    style GemPred fill:#c084fc,stroke:#9333ea,stroke-width:1px,color:#fff
-    style DocAIPred fill:#c084fc,stroke:#9333ea,stroke-width:1px,color:#fff
-    style AutomatedCDE fill:#c084fc,stroke:#9333ea,stroke-width:1px,color:#fff
+    %% Clean, accessible premium color palette
+    style Start fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff
+    style Upload fill:#f8fafc,stroke:#cbd5e1,stroke-width:1px,color:#334155
+    style Engine fill:#f8fafc,stroke:#cbd5e1,stroke-width:1px,color:#334155
     
     style Branch fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
-    style DocAIClass fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
+    style DocAIBranch fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
     style Eval fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
     
-    style Pass fill:#bbf7d0,stroke:#16a34a,stroke-width:2px,color:#166534
-    style Quarantine fill:#fecaca,stroke:#dc2626,stroke-width:2px,color:#991b1b
-    style FailBQ fill:#fecaca,stroke:#dc2626,stroke-width:1px,color:#991b1b
-    style Join fill:#22c55e,stroke:#16a34a,stroke-width:2px,color:#fff
+    style Gemini fill:#fef08a,stroke:#ca8a04,stroke-width:1px,color:#854d0e
+    style Classify fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
+    style Dispute fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
+    style I9 fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
+    style CDE fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
+    
+    style Score fill:#f3f4f6,stroke:#d1d5db,stroke-width:1px,color:#374151
+    
+    style Pass fill:#d1fae5,stroke:#10b981,stroke-width:2px,color:#065f46
+    style Quarantine fill:#fee2e2,stroke:#ef4444,stroke-width:2px,color:#991b1b
+    style End fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff
 ```
 
 ---
