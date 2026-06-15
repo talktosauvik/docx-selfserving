@@ -21,29 +21,30 @@ The following procedural flowchart represents the clean self-service business us
 graph TD
     %% Executive Business Flow
     Start([User Accesses DoCX Portal]) --> Upload
-    Upload[Uploads Document <br><i>Dispute Form, I-9, or Unregistered Doc</i>] --> Engine
+    Upload[Uploads Document <br><i>Dispute Form, I-9, or Custom Doc</i>] --> Engine
     Engine[Selects Extraction Track] --> Branch{Which AI Track?}
     
     %% Gemini Track
-    Branch -->|Gemini API| Gemini[<b>Gemini On-The-Fly Extractor</b> <br> Instant Auto-Schema & Entity Extraction]
+    Branch -->|Gemini API Track| Gemini[<b>Gemini On-The-Fly Extractor</b> <br> Instant Auto-Schema & Entity Extraction]
     
     %% Document AI Track
-    Branch -->|Document AI| Classify[<b>Document AI Classifier</b> <br> Auto-Detect Document Class]
-    Classify --> DocAIBranch{Classified Type?}
+    Branch -->|Document AI Track| Classify[<b>Document AI Classifier</b> <br> Auto-Detect Document Class]
+    Classify --> CheckActive{Approved Extractor <br> Already Exists?}
     
-    DocAIBranch -->|Dispute Form| Dispute[<b>Specialized Dispute Extractor</b>]
-    DocAIBranch -->|I-9 Form| I9[<b>Specialized I-9 Extractor</b>]
-    DocAIBranch -->|New Document Type| CDE[<b>Automated CDE Extractor</b> <br> Auto-Processor Creation & Training]
+    %% First Time Onboarding Flow
+    CheckActive -->|No: Cold Start Track| AutoCreate[<b>Automated CDE Builder</b> <br> Auto-Creates & Trains New Processor Endpoint]
+    AutoCreate --> Quarantine[🔴 **HITL TRAINING & AUDIT** <br> Reroutes to Quarantine for Human Approval]
     
-    Gemini --> Score[Self-Evaluates Extraction Confidence Score]
-    Dispute --> Score
-    I9 --> Score
-    CDE --> Score
+    %% Subsequent Production Flow
+    CheckActive -->|Yes: Production Track| Extractor[<b>Approved Specialized Extractor</b> <br> Executes Dedicated Model Endpoint]
+    Extractor --> Score[Self-Evaluates Extraction Confidence Score]
+    
+    Gemini --> Score
     
     Score --> Eval{Confidence <br> Score >= 90%?}
     
     Eval -->|Pass| Pass[🟢 **PASS** <br> Stream Structured Data Downstream]
-    Eval -->|Review Required| Quarantine[🔴 **REVIEW** <br> Route to Human-in-the-Loop Queue]
+    Eval -->|Review Required| Quarantine
     
     Pass --> End([Done: Portal Shows Clean Extracted Entities])
     Quarantine --> End
@@ -54,14 +55,13 @@ graph TD
     style Engine fill:#f8fafc,stroke:#cbd5e1,stroke-width:1px,color:#334155
     
     style Branch fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
-    style DocAIBranch fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
+    style CheckActive fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
     style Eval fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
     
     style Gemini fill:#fef08a,stroke:#ca8a04,stroke-width:1px,color:#854d0e
     style Classify fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
-    style Dispute fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
-    style I9 fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
-    style CDE fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
+    style AutoCreate fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
+    style Extractor fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
     
     style Score fill:#f3f4f6,stroke:#d1d5db,stroke-width:1px,color:#374151
     
