@@ -1,0 +1,23 @@
+[
+  { "name": "document_name", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "processed_timestamp", "type": "TIMESTAMP", "mode": "NULLABLE" },
+  { "name": "overall_confidence", "type": "FLOAT", "mode": "NULLABLE" },
+  { "name": "needs_review", "type": "BOOLEAN", "mode": "NULLABLE" },
+  { 
+    "name": "line_item", 
+    "type": "RECORD", 
+    "mode": "REPEATED",
+    "fields": [
+        { "name": "description", "type": "STRING" },
+        { "name": "amount", "type": "STRING" }
+    ]
+  },
+  { 
+    "name": "line_item2", 
+    "type": "RECORD", 
+    "mode": "REPEATED",
+    "fields": [
+        { "name": "description", "type": "STRING" }
+    ]
+  }
+]
