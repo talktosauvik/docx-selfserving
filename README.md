@@ -1,153 +1,118 @@
-# Equifax DoCX: Intelligent Self-Service Document Processing Platform
+# Equifax DoCX: Self-Service Intelligent Ingestion Design Document
 
-An enterprise-grade, highly scalable self-service document processing accelerator powered by **Google Cloud Agentic AI, Google Cloud Document AI, and Gemini**. 
-
----
-
-## 1. Strategic Context & Vision
-
-The **DoCX** initiative is an enterprise-wide effort at Equifax to build a unified document processing service capable of handling fixed-format, semi-structured, and handwritten documents across multiple business units (including Equifax EWS, USIS dispute teams, government/employer services, and internal market sentiment analysis teams).
-
-### Why Google Must Win
-Equifax has historically faced an IT-heavy bottleneck, requiring **3–9 months** to onboard and support any new document type. They are currently exploring competitor AI solutions (such as *kunfu.ai* and other LLM providers) who are promising higher accuracy and faster onboarding. To secure both the current Document AI workload and future Gemini enterprise workloads, this platform demonstrates a **100% self-service onboarding engine** that enables business users to onboard new document types in minutes rather than months, with configurable accuracy thresholds and automated Human-in-the-Loop (HITL) routing.
+This document outlines the detailed system design, ingestion tracks, data flows, and technical infrastructure constraints of the **DoCX** platform.
 
 ---
 
-## 2. End-to-End System Architecture Flowchart
+## 1. End-to-End System Architecture
 
-The following procedural flowchart represents the clean self-service business user workflow:
+DoCX is an enterprise-grade ingestion portal that handles structured, semi-structured, and handwritten document packages through two decoupled execution tracks:
 
-```mermaid
-graph TD
-    %% Executive Business Flow
-    Start([User Accesses DoCX Portal]) --> Upload
-    Upload[Uploads Document <br><i>Dispute Form, I-9, or Custom Doc</i>] --> Engine
-    Engine[Selects Extraction Track] --> Branch{Which AI Track?}
-    
-    %% Gemini Track
-    Branch -->|Gemini API Track| Gemini[<b>Gemini On-The-Fly Extractor</b> <br> Instant Auto-Schema & Entity Extraction]
-    
-    %% Document AI Track
-    Branch -->|Document AI Track| Classify[<b>Document AI Classifier</b> <br> Auto-Detect Document Class]
-    Classify --> CheckActive{Approved Extractor <br> Already Exists?}
-    
-    %% First Time Onboarding Flow
-    CheckActive -->|No: Cold Start Track| AutoCreate[<b>Automated CDE Builder</b> <br> Auto-Creates & Trains New Processor Endpoint]
-    AutoCreate --> Quarantine[🔴 **HITL TRAINING & AUDIT** <br> Reroutes to Quarantine for Human Approval]
-    
-    %% Subsequent Production Flow
-    CheckActive -->|Yes: Production Track| Extractor[<b>Approved Specialized Extractor</b> <br> Executes Dedicated Model Endpoint]
-    Extractor --> Score[Self-Evaluates Extraction Confidence Score]
-    
-    Gemini --> Score
-    
-    Score --> Eval{Confidence <br> Score >= 90%?}
-    
-    Eval -->|Pass| Pass[🟢 **PASS** <br> Stream Structured Data Downstream]
-    Eval -->|Review Required| Quarantine
-    
-    Pass --> End([Done: Portal Shows Clean Extracted Entities])
-    Quarantine --> End
-    
-    %% Clean, accessible premium color palette
-    style Start fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff
-    style Upload fill:#f8fafc,stroke:#cbd5e1,stroke-width:1px,color:#334155
-    style Engine fill:#f8fafc,stroke:#cbd5e1,stroke-width:1px,color:#334155
-    
-    style Branch fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
-    style CheckActive fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
-    style Eval fill:#38bdf8,stroke:#0284c7,stroke-width:2px,color:#fff
-    
-    style Gemini fill:#fef08a,stroke:#ca8a04,stroke-width:1px,color:#854d0e
-    style Classify fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
-    style AutoCreate fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
-    style Extractor fill:#e0f2fe,stroke:#0284c7,stroke-width:1px,color:#0369a1
-    
-    style Score fill:#f3f4f6,stroke:#d1d5db,stroke-width:1px,color:#374151
-    
-    style Pass fill:#d1fae5,stroke:#10b981,stroke-width:2px,color:#065f46
-    style Quarantine fill:#fee2e2,stroke:#ef4444,stroke-width:2px,color:#991b1b
-    style End fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff
-```
+![Equifax DoCX System Architecture](/usr/local/google/home/iamsouvik/EFX-DocX-Selfserving/docx_system_architecture_detailed.png)
+
+### End-to-End Business Workflow (Steps 01-07)
+*   **01 Request**: The Equifax Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
+*   **02 Ingest**: The portal triggers the ingestion engine, routing the raw documents to the **Generate Schema** agent to compile the dynamic extraction schema constraints (using Gemini Controlled Generation or Doc AI schema parsing).
+*   **03 Extract**: The schema is passed to the **Extract Entities** agent (using specialized GenAI-powered processors or Gemini dynamic extraction) to extract structured values.
+*   **04 Validate**: The extracted values are sent to the **Generate Validation** agent to evaluate confidence scores and determine routing.
+*   **05 Engine Response**: The extraction engine returns the structured JSON and validation payload back to the Client Front-end.
+*   **06 User Review (Response)**: The portal displays the results to the user via the **Side-by-Side Review UI**, allowing them to inspect the original document preview side-by-side with the editable extracted fields.
+*   **07 Sign-off**: The user reviews the extractions and signs off:
+    *   *Approve*: The finalized data is released and written to the *BigQuery Ingestion Ledger* (Move to Testing / Agentic Application).
+    *   *Review*: If rejected or flagged for audit, the document is moved to the *GCS Quarantine Bucket* (HITL Review Bucket / Cloud Storage).
 
 ---
 
-## 3. Detailed Step-by-Step Architectural Plan
+## 2. Dual Ingestion Track Comparison
 
-We are implementing a comprehensive dual-track pipeline. This empowers business users to select either an immediate Agentic AI track or a fully governed Document AI enterprise pipeline.
-
-### Step 1: Upgrading the Ingestion UI (`frontend/app.py`)
-1. **Extraction Engine Selection**: We replace the manual template selector with an interactive Engine Option Card:
-   * `Track 1: Gemini On-The-Fly Dynamic Extractor` (Zero-IT instant onboarding).
-   * `Track 2: Document AI Enterprise Pipeline` (Automated DocAI classification + specialized extractors or programmatic CDE processor creation).
-2. **Metadata Bridge via GCS**: When a user drags and drops a document (e.g., a Dispute Form, an I-9 Form, or an unregistered invoice) and clicks submit, the frontend encodes the selected engine into the GCS filename before uploading to the Input Bucket:
-   ```text
-   20260615-163000_Gemini_Dispute_JohnDoe.pdf
-   20260615-163000_DocAI_I9_JaneSmith.pdf
-   ```
-3. **Enhanced UI Synchronization**: The polling engine matches the uploaded filename in BigQuery and updates the interactive visual stepper. It renders new operational metadata, including `"extraction_source"`, `"document_class"`, and any auto-inferred GenAI JSON schemas.
-
-### Step 2: Resilient Data Warehouse Upgrades (`backend/bq_schema.json`)
-To enable users to onboard arbitrary document types with completely unpredictable fields without triggering BigQuery columnar exceptions, we expand our table schema:
-```json
-[
-  { "name": "document_name", "type": "STRING", "mode": "NULLABLE" },
-  { "name": "processed_timestamp", "type": "TIMESTAMP", "mode": "NULLABLE" },
-  { "name": "extraction_source", "type": "STRING", "mode": "NULLABLE" },
-  { "name": "document_class", "type": "STRING", "mode": "NULLABLE" },
-  { "name": "overall_confidence", "type": "FLOAT", "mode": "NULLABLE" },
-  { "name": "needs_review", "type": "BOOLEAN", "mode": "NULLABLE" },
-  { "name": "inferred_schema", "type": "STRING", "mode": "NULLABLE" },
-  { "name": "extracted_json_raw", "type": "STRING", "mode": "NULLABLE" },
-  { 
-    "name": "line_item", 
-    "type": "RECORD", 
-    "mode": "REPEATED",
-    "fields": [
-        { "name": "description", "type": "STRING" },
-        { "name": "amount", "type": "STRING" }
-    ]
-  },
-  { 
-    "name": "line_item2", 
-    "type": "RECORD", 
-    "mode": "REPEATED",
-    "fields": [
-        { "name": "description", "type": "STRING" }
-    ]
-  }
-]
-```
-
-### Step 3: Upgrading the Serverless Execution Engine (`backend/main.py`)
-The Cloud Function acts as an intelligent FaaS traffic dispatcher. When an Eventarc `google.cloud.storage.object.v1.finalized` event fires, `main.py` performs the following automated orchestration:
-
-#### Track 1: Gemini On-The-Fly Track
-1. Downloads the raw blob bytes.
-2. Invokes the Vertex AI / Gemini API with a strict multimodal schema generation prompt.
-3. Gemini inspects the image/PDF, identifies the physical form type (`document_class`), infers its logical key-value pairs (`inferred_schema`), extracts all corresponding entities into an escaped JSON block (`extracted_json_raw`), and calculates a self-evaluated extraction confidence score.
-
-#### Track 2: Document AI Automated Track
-1. Downloads the raw blob bytes.
-2. **Classification**: Invokes your custom **DocAI Custom Classifier** processor.
-3. **Specialized Pre-Trained Routing**: If the classifier detects `"dispute_form"` or `"i9_form"`, the backend automatically calls the specific specialized Document AI Extractor processor endpoint.
-4. **Automated Programmatic CDE Onboarding**: If the classifier detects an unregistered document class (e.g., `"unknown_invoice"`), the Cloud Function executes `docai_client.create_processor()` to programmatically instantiate a new `CUSTOM_EXTRACTION_PROCESSOR` resource. It utilizes Document AI's GenAI capabilities to infer the schema and auto-label the document.
-
-#### HITL Interception & Ingestion
-* The Cloud Function computes the overall extraction confidence.
-* If `overall_confidence < CONFIDENCE_THRESHOLD` (e.g., `0.90`), `needs_review` is set to `True`, and the document is duplicated directly into the configured `REVIEW_BUCKET_NAME`.
-* The fully populated dictionary is inserted into BigQuery using `bigquery_client.insert_rows_json()`.
+| Dimension | Document AI Track (Stable/Versioned) | Gemini Track (Dynamic/On-the-Fly) |
+| :--- | :--- | :--- |
+| **Trigger Mechanism** | GCS Finalized event triggers backend Cloud Function. | GCS Finalized event triggers backend Cloud Function. |
+| **Core Intent & Purpose** | Structured, schema-enforced processing for production pipelines. | Prompt-driven processing for rapid execution and instant onboarding. |
+| **Processor & Schema Lifecycle** | Reuses matched active schemas (Warm Start). Automatically creates and bootstraps schema versions for new document classes (Cold Start). | Dynamically compiles Pydantic schemas on-the-fly based on registered custom fields. Enforces structured JSON output via Gemini Controlled Generation, and validates responses using Pydantic (`model_validate`). |
+| **Model & API Usage** | `CUSTOM_EXTRACTION_PROCESSOR` using model `pretrained-foundation-model-v1.5-2025-05-05`. | `gemini-3.5-flash` Vertex AI REST API. |
+| **Scope of Execution** | Processes page-level chunks targeted via `ProcessOptions.individual_page_selector`. | Full document context parsing using Vertex AI's large context window. |
+| **Data Ingestion & Ledger** | Flat metadata table with dynamic fields nested inside `extracted_json_raw` (JSON string). | Flat metadata table with dynamic fields nested inside `extracted_json_raw` (JSON string). |
+| **Review Strategy (HITL)** | User verifies classification, document splits, page ranges, and extracted entities. | User reviews/corrects dynamic extractions before approving ledger insertion. |
 
 ---
 
-## 4. Execution Milestones & Progress Tracker
+## 3. Ingestion Track Deep Dive
 
-- [x] **Phase 1**: Initial Codebase Inspection & Strategic Threat Alignment.
-- [x] **Phase 2**: Master Step-by-Step Architecture & Readme Plan Generation.
-- [ ] **Phase 3**: Upgrade `backend/bq_schema.json` with new tracking columns.
-- [ ] **Phase 4**: Upgrade `frontend/app.py` with dual-track UI selectors and advanced BQ polling display.
-- [ ] **Phase 5**: Upgrade `backend/main.py` with multi-track event dispatching (DocAI Classifier, Specialized Extractors, Dynamic CDE Creation, and Gemini On-The-Fly API).
-- [ ] **Phase 6**: End-to-End System Integration Testing & Executive Demo Prep.
+### Track 1: Gemini Track (Dynamic On-the-Fly Processing)
+*   **Prompt-driven Execution**: Every single upload is a "cold start" dynamic run.
+*   **Duplicates Allowed**: You can upload the exact same document 10 times. Since we tag the filename in GCS with a unique timestamp (`%Y%m%d-%H%M%S`), the system treats them as 10 independent ingestion jobs, creating 10 separate rows in the BigQuery ledger.
+*   **Human-in-the-loop Review**: For each upload, the system extracts the fields dynamically on-the-fly and presents them on the Streamlit screen. The data is *only* marked as approved and updated in BigQuery once you review it and click **Approve Extractions** (which sets `needs_review = False` for that specific unique file).
+*   **Repetition Loop Safeguards**: Under complex dynamic schemas, smaller models can hit repetition loops. To prevent this, the code dynamically appends cleaning instructions to every string field description:
+    > `Extract only actual typed or handwritten text. Do NOT include printed underlines, repeating underscores (e.g. '_ _ _'), or blank filler lines. If blank, set to null.`
+*   **Pydantic Dynamic Schema Compilation**: 
+    - Rather than sending the entire, large, static `ConsolidatedResponseModel` to Vertex AI (which would hit response schema limits or cause reasoning dilution), the backend dynamically constructs a Pydantic model namespace at runtime:
+      ```python
+      # Isolates schema to only include the active document class
+      annotations = {field_name: Optional[extended_model_class]}
+      dict_fields = {field_name: Field(None, alias=alias) if alias else None}
+      namespace = {'__annotations__': annotations, **dict_fields}
+      DynamicExtractedDataModel = type('DynamicExtractedDataModel', (BaseModel,), namespace)
+      ```
+    - This forces Vertex AI to return a JSON structure restricted *only* to the specific active document class, achieving **Controlled Generation** and guaranteeing structural validation.
+*   **Custom Field Registration & Dynamic Subclassing**:
+    - The platform supports a fully self-service field onboarding loop. When a new custom field (e.g., `audit_custom_field_1`) is added by an auditor via the frontend, it is registered in the BigQuery `custom_fields_registry` table.
+    - During subsequent extractions, the backend queries this registry and dynamically subclasses the base model class using Python's standard `type()` function:
+      ```python
+      # Dynamically extends base model with custom fields retrieved from BQ
+      sub_annotations = {cf: Optional[str] for cf in custom_fields}
+      sub_dict_fields = {cf: Field(None, description=f"Custom field: {cf}") for cf in custom_fields}
+      new_annotations = {**model_class.__annotations__, **sub_annotations}
+      extended_namespace = {'__annotations__': new_annotations, **sub_dict_fields}
+      extended_model_class = type(f"Dynamic_{model_class.__name__}", (model_class,), extended_namespace)
+      ```
+    - This compiles an extended schema constraint on the fly, forcing Gemini to extract newly registered custom fields without restarting or redeploying any backend services.
+
+
+### Track 2: Document AI Track (Stable & Versioned Schemas)
+*   **Schema-driven Execution**: Once we map and approve a schema for a specific document class (e.g., an `i9` schema for the `i9` class, or a `driver_license` schema for the `driver_license` class), the system will reuse that exact schema version for all future documents of that class.
+*   **Schema Lifecycle**: If a new document class comes in, we create a new schema. If an existing class is uploaded, it uses the existing, registered schema.
+*   **Hybrid Ingestion Loop**:
+    1.  **Split & Partition**: The Custom Splitter scans the uploaded file and partitions the pages into classes (e.g., Pages 1–2 = `dispute_letter`, Page 3 = `utility_bill`, and Page 4 = `1099-form` which is completely new).
+    2.  **Extraction Resolution**:
+        *   **Warm Start (Existing Classes)**: The backend finds that their processors already exist. It bypasses schema generation and executes extraction immediately (`DoCX-{class_name}` processor reuse - fast extraction).
+        *   **Cold Start (New Class)**: The backend detects that no processor exists for this class (e.g., `1099-form`). It dynamically creates the processor endpoint, configures its dataset, generates its schema using the document layout template, and updates the processor's `datasetSchema` on the fly.
+    3.  **Unified Results**: Extractions for all classes are merged and stored in BigQuery. The Streamlit UI will automatically display a new tab for each class (e.g. `📂 1099-Form`) alongside the existing tabs!
 
 ---
-*Developed by Google Cloud Advanced Agentic Coding.*
+
+## 4. Confidence Calculations & HITL
+
+### Field-Level vs. Overall Confidence
+*   **Field-Level (DocAI)**: Document AI returns a confidence score (from `0.0` to `1.0`) for each extracted key-value pair based on classification and OCR read accuracy. If a schema field is missing, it defaults to a confidence of `1.0` (with a blank value) to preserve layout.
+*   **Overall Confidence (DocAI)**: Calculated as the mathematical average of the **Splitter classification confidence scores** across all partitioned sub-documents:
+    $$\text{Overall Confidence} = \frac{\sum \text{Splitter Chunk Confidences}}{\text{Total Document Chunks}}$$
+    In Python:
+    ```python
+    row_to_insert["overall_confidence"] = (total_confidence / entity_count) if entity_count > 0 else 1.0
+    ```
+*   **Gemini Confidence**: Gemini self-assesses its extraction accuracy at generation time, outputting a float value directly in the structured JSON schema.
+
+### Auditor Quarantine & Release Flow
+*   **Sync Copy to GCS**: If `overall_confidence < 0.90` (configured via `CONFIDENCE_THRESHOLD`), the row is marked as `needs_review = True`, and the original file is duplicated into the GCS Quarantine Bucket (`REVIEW_BUCKET_NAME`).
+*   **GCS Review Ledger CSV**: A reporting sync system automatically updates `audit_ledgers/needs_review_ledger.csv` in the quarantine bucket when a file is flagged or released. 
+*   **Console Links**: Instead of public pre-signed URLs, the ledger includes secure, authenticated **Google Cloud Console Detail Links**, enforcing enterprise IAM credentials.
+*   **Auditor Release**: When the auditor corrects and approves a file from the portal, the system moves the file out of the quarantine bucket back to the input bucket and updates BigQuery (`needs_review = False`).
+
+---
+
+## 5. Technical Considerations & Infrastructure Constraints
+
+*   **Cloud Function Timeout & Memory limits**:
+    *   Processing massive (10–100MB) multi-page TIFF packages exceeds default Cloud Function container limits.
+    *   **Requirement**: The Cloud Function must be deployed with `--memory=1Gi` (minimum) and `--timeout=540` (9 minutes timeout).
+*   **mTLS Workstation Verification**:
+    *   To resolve workspace mTLS verification errors and prevent connection reuse crashes on local developer workstations running Python 3.13, `backend/requirements.txt` is pinned to `pyOpenSSL<26`.
+*   **Vertex AI Regional Endpoint Mapping**:
+    *   Requests targeting the `us` location for Vertex AI/Document AI must be routed explicitly to regional endpoints like `aiplatform.us.rep.googleapis.com` to prevent location routing mismatch errors.
+*   **Client-Side Browser Pagination for TIFF**:
+    *   Streamlit cannot render massive multi-page TIFF packages without crashing client browser memory. The dashboard uses server-side processing with **Pillow** to extract individual page frames dynamically and serve light, optimized PNGs page-by-page.
+*   **Explicit BigQuery Schema Mapping**:
+    *   To prevent BigQuery from default-inferring empty lists (`[]`) as strings and throwing schema exceptions, the Cloud Function retrieves the existing table schema first and explicitly maps it into the `LoadJobConfig`.
+*   **Auto-Compression for Large TIFFs (Frontend)**:
+    *   If a TIFF file > 20MB is uploaded via the Streamlit frontend, it is automatically compressed losslessly in-memory using the `tiff_adobe_deflate` scheme down to under 10MB (~88% reduction) before uploading to GCS. This avoids hitting Google Document AI's synchronous request file size limit.

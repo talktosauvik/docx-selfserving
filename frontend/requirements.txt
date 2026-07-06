@@ -3,3 +3,4 @@ google-cloud-storage
 google-cloud-logging
 google-cloud-bigquery
 pandas
+Pillow>=10.4.0

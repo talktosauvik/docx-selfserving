@@ -1,8 +1,12 @@
 [
   { "name": "document_name", "type": "STRING", "mode": "NULLABLE" },
   { "name": "processed_timestamp", "type": "TIMESTAMP", "mode": "NULLABLE" },
+  { "name": "extraction_source", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "document_class", "type": "STRING", "mode": "NULLABLE" },
   { "name": "overall_confidence", "type": "FLOAT", "mode": "NULLABLE" },
   { "name": "needs_review", "type": "BOOLEAN", "mode": "NULLABLE" },
+  { "name": "inferred_schema", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "extracted_json_raw", "type": "STRING", "mode": "NULLABLE" },
   { 
     "name": "line_item", 
     "type": "RECORD", 
