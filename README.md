@@ -1,4 +1,4 @@
-# 📄 Equifax DoCX: Self-Service Intelligent Document Processing Platform
+# 📄 DoCX: Self-Service Intelligent Document Processing Platform
 
 An enterprise-grade, highly scalable self-service document processing accelerator powered by **Google Cloud Agentic AI, Google Cloud Document AI, and Gemini**.
 
@@ -6,10 +6,7 @@ An enterprise-grade, highly scalable self-service document processing accelerato
 
 ## 1. 🎯 Strategic Context & Vision
 
-The **DoCX** initiative is an enterprise-wide effort at Equifax to build a unified document processing service capable of handling fixed-format, semi-structured, and handwritten documents across multiple business units (including Equifax EWS, USIS dispute teams, government/employer services, and internal market sentiment analysis teams).
-
-### 🏆 Why Google Must Win
-Equifax has historically faced an IT-heavy bottleneck, requiring **3–9 months** to onboard and support any new document type. They are currently exploring competitor AI solutions (such as *kunfu.ai* and other LLM providers) who are promising higher accuracy and faster onboarding. To secure both the current Document AI workload and future Gemini enterprise workloads, this platform demonstrates a **100% self-service onboarding engine** that enables business users to onboard new document types in minutes rather than months, with configurable accuracy thresholds and automated Human-in-the-Loop (HITL) routing.
+The **DoCX** initiative is an enterprise-wide effort at {Your customer Name} to build a unified document processing service capable of handling fixed-format, semi-structured, and handwritten documents across multiple business units. This platform demonstrates a **100% self-service onboarding engine** that enables business users to onboard new document types in minutes rather than months, with configurable accuracy thresholds and automated Human-in-the-Loop (HITL) routing.
 
 ---
 
