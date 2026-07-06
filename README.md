@@ -1,4 +1,4 @@
-# 📄 Equifax DoCX: Self-Service Intelligent Document Processing Platform
+# 📄 DoCX: Self-Service Intelligent Document Processing Platform
 
 An enterprise-grade, highly scalable self-service document processing accelerator powered by **Google Cloud Agentic AI, Google Cloud Document AI, and Gemini**.
 
@@ -6,10 +6,10 @@ An enterprise-grade, highly scalable self-service document processing accelerato
 
 ## 1. 🎯 Strategic Context & Vision
 
-The **DoCX** initiative is an enterprise-wide effort at Equifax to build a unified document processing service capable of handling fixed-format, semi-structured, and handwritten documents across multiple business units (including Equifax EWS, USIS dispute teams, government/employer services, and internal market sentiment analysis teams).
+The **DoCX** initiative is an enterprise-wide effort to build a unified document processing service capable of handling fixed-format, semi-structured, and handwritten documents across multiple business units (including EWS, USIS dispute teams, government/employer services, and internal market sentiment analysis teams).
 
 ### 🏆 Why Google Must Win
-Equifax has historically faced an IT-heavy bottleneck, requiring **3–9 months** to onboard and support any new document type. They are currently exploring competitor AI solutions (such as *kunfu.ai* and other LLM providers) who are promising higher accuracy and faster onboarding. To secure both the current Document AI workload and future Gemini enterprise workloads, this platform demonstrates a **100% self-service onboarding engine** that enables business users to onboard new document types in minutes rather than months, with configurable accuracy thresholds and automated Human-in-the-Loop (HITL) routing.
+Enterprises historically face an IT-heavy bottleneck, requiring **3–9 months** to onboard and support any new document type. To resolve this, this platform demonstrates a **100% self-service onboarding engine** that enables business users to onboard new document types in minutes rather than months, with configurable accuracy thresholds and automated Human-in-the-Loop (HITL) routing.
 
 ---
 
@@ -17,10 +17,10 @@ Equifax has historically faced an IT-heavy bottleneck, requiring **3–9 months*
 
 The following diagram represents the self-service business user and processing workflow:
 
-![Equifax DoCX System Architecture](docx_system_architecture_detailed.png)
+![DoCX System Architecture](docx_system_architecture_detailed.png)
 
 ### 🔄 End-to-End Business Workflow (Steps 01-07)
-*   **01 Request 📥**: The Equifax Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
+*   **01 Request 📥**: The Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
 *   **02 Ingest ⚙️**: The portal triggers the ingestion engine, routing the raw documents to the **Generate Schema** agent to compile the dynamic extraction schema constraints (using Gemini Controlled Generation or Doc AI schema parsing).
 *   **03 Extract 🔍**: The schema is passed to the **Extract Entities** agent (using specialized GenAI-powered processors or Gemini dynamic extraction) to extract structured values.
 *   **04 Validate ⚖️**: The extracted values are sent to the **Generate Validation** agent to evaluate confidence scores and determine routing.

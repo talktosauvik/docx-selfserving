@@ -1,4 +1,4 @@
-# 📄 Equifax DoCX: Self-Service Intelligent Ingestion Design Document
+# 📄 DoCX: Self-Service Intelligent Ingestion Design Document
 
 This document outlines the detailed system design, ingestion tracks, data flows, and technical infrastructure constraints of the **DoCX** platform.
 
@@ -8,10 +8,10 @@ This document outlines the detailed system design, ingestion tracks, data flows,
 
 DoCX is an enterprise-grade ingestion portal that handles structured, semi-structured, and handwritten document packages through two decoupled execution tracks:
 
-![Equifax DoCX System Architecture](docx_system_architecture_detailed.png)
+![DoCX System Architecture](docx_system_architecture_detailed.png)
 
 ### 🔄 End-to-End Business Workflow (Steps 01-07)
-*   **01 Request 📥**: The Equifax Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
+*   **01 Request 📥**: The Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
 *   **02 Ingest ⚙️**: The portal triggers the ingestion engine, routing the raw documents to the **Generate Schema** agent to compile the dynamic extraction schema constraints (using Gemini Controlled Generation or Doc AI schema parsing).
 *   **03 Extract 🔍**: The schema is passed to the **Extract Entities** agent (using specialized GenAI-powered processors or Gemini dynamic extraction) to extract structured values.
 *   **04 Validate ⚖️**: The extracted values are sent to the **Generate Validation** agent to evaluate confidence scores and determine routing.

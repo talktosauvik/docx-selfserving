@@ -79,10 +79,9 @@ REVIEW_BUCKET_NAME = os.environ.get("REVIEW_BUCKET_NAME", "efx-docx-review-12119
 DOCAI_LOCATION = os.environ.get("DOCAI_LOCATION", "us")
 
 # Theme Colors
-EQUIFAX_RED = "#D40019"
+BRAND_RED = "#D40019"
 WHITE = "#FFFFFF"
-SOFT_BLUE = "#4A90E2" 
-LOGO_URL = "https://upload.wikimedia.org/wikipedia/commons/2/24/Equifax.svg"
+SOFT_BLUE = "#4A90E2"
 
 # -----------------------------------------------------------------------------
 # GCP CLIENTS
@@ -606,7 +605,7 @@ if "active_review_index" not in st.session_state:
 # -----------------------------------------------------------------------------
 # STREAMLIT UI SETUP & STYLING
 # -----------------------------------------------------------------------------
-st.set_page_config(page_title="Equifax DoCX Portal", page_icon="📄", layout="wide")
+st.set_page_config(page_title="DoCX Portal", page_icon="📄", layout="wide")
 
 st.markdown(f"""
     <style>
@@ -619,12 +618,8 @@ st.markdown(f"""
         display: flex;
         align-items: center;
         padding: 1rem 0;
-        border-bottom: 2px solid {EQUIFAX_RED};
+        border-bottom: 2px solid {BRAND_RED};
         margin-bottom: 1rem;
-    }}
-    .logo-img {{
-        height: 40px;
-        margin-right: 25px;
     }}
     .header-title {{
         font-size: 26px;
@@ -645,9 +640,9 @@ st.markdown(f"""
         font-size: 1.1rem;
     }}
     .step-active {{
-        color: {EQUIFAX_RED};
+        color: {BRAND_RED};
         font-weight: 800;
-        border-bottom: 3px solid {EQUIFAX_RED};
+        border-bottom: 3px solid {BRAND_RED};
         padding-bottom: 4px;
     }}
     .step-inactive {{
@@ -661,7 +656,7 @@ st.markdown(f"""
     
     /* Container Box Styling */
     div[data-testid="stVerticalBlockBorderWrapper"] {{
-        border: 1px solid {EQUIFAX_RED} !important;
+        border: 1px solid {BRAND_RED} !important;
         border-radius: 8px;
         padding: 2rem;
         background-color: #fdfdfd;
@@ -693,7 +688,7 @@ st.markdown(f"""
 # -----------------------------------------------------------------------------
 st.markdown(f"""
     <div class="header-container">
-        <img src="{LOGO_URL}" class="logo-img" alt="Equifax Logo">
+        <span style="font-size: 40px; margin-right: 15px;">📄</span>
         <div>
             <span class="header-title">Intelligent Self-Service Document Processing (DoCX)</span>
         </div>
