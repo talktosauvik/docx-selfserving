@@ -1,29 +1,29 @@
-# Equifax DoCX: Self-Service Intelligent Ingestion Design Document
+# 📄 Equifax DoCX: Self-Service Intelligent Ingestion Design Document
 
 This document outlines the detailed system design, ingestion tracks, data flows, and technical infrastructure constraints of the **DoCX** platform.
 
 ---
 
-## 1. End-to-End System Architecture
+## 1. 🏗️ End-to-End System Architecture
 
 DoCX is an enterprise-grade ingestion portal that handles structured, semi-structured, and handwritten document packages through two decoupled execution tracks:
 
-![Equifax DoCX System Architecture](/usr/local/google/home/iamsouvik/EFX-DocX-Selfserving/docx_system_architecture_detailed.png)
+![Equifax DoCX System Architecture](docx_system_architecture_detailed.png)
 
-### End-to-End Business Workflow (Steps 01-07)
-*   **01 Request**: The Equifax Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
-*   **02 Ingest**: The portal triggers the ingestion engine, routing the raw documents to the **Generate Schema** agent to compile the dynamic extraction schema constraints (using Gemini Controlled Generation or Doc AI schema parsing).
-*   **03 Extract**: The schema is passed to the **Extract Entities** agent (using specialized GenAI-powered processors or Gemini dynamic extraction) to extract structured values.
-*   **04 Validate**: The extracted values are sent to the **Generate Validation** agent to evaluate confidence scores and determine routing.
-*   **05 Engine Response**: The extraction engine returns the structured JSON and validation payload back to the Client Front-end.
-*   **06 User Review (Response)**: The portal displays the results to the user via the **Side-by-Side Review UI**, allowing them to inspect the original document preview side-by-side with the editable extracted fields.
-*   **07 Sign-off**: The user reviews the extractions and signs off:
+### 🔄 End-to-End Business Workflow (Steps 01-07)
+*   **01 Request 📥**: The Equifax Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
+*   **02 Ingest ⚙️**: The portal triggers the ingestion engine, routing the raw documents to the **Generate Schema** agent to compile the dynamic extraction schema constraints (using Gemini Controlled Generation or Doc AI schema parsing).
+*   **03 Extract 🔍**: The schema is passed to the **Extract Entities** agent (using specialized GenAI-powered processors or Gemini dynamic extraction) to extract structured values.
+*   **04 Validate ⚖️**: The extracted values are sent to the **Generate Validation** agent to evaluate confidence scores and determine routing.
+*   **05 Engine Response 📤**: The extraction engine returns the structured JSON and validation payload back to the Client Front-end.
+*   **06 User Review (Response) 📂**: The portal displays the results to the user via the **Side-by-Side Review UI**, allowing them to inspect the original document preview side-by-side with the editable extracted fields.
+*   **07 Sign-off 🟢/🔴**: The user reviews the extractions and signs off:
     *   *Approve*: The finalized data is released and written to the *BigQuery Ingestion Ledger* (Move to Testing / Agentic Application).
     *   *Review*: If rejected or flagged for audit, the document is moved to the *GCS Quarantine Bucket* (HITL Review Bucket / Cloud Storage).
 
 ---
 
-## 2. Dual Ingestion Track Comparison
+## 2. ⚡ Dual Ingestion Track Comparison
 
 | Dimension | Document AI Track (Stable/Versioned) | Gemini Track (Dynamic/On-the-Fly) |
 | :--- | :--- | :--- |
@@ -37,9 +37,9 @@ DoCX is an enterprise-grade ingestion portal that handles structured, semi-struc
 
 ---
 
-## 3. Ingestion Track Deep Dive
+## 3. 🎯 Ingestion Track Deep Dive
 
-### Track 1: Gemini Track (Dynamic On-the-Fly Processing)
+### 🌀 Track 1: Gemini Track (Dynamic On-the-Fly Processing)
 *   **Prompt-driven Execution**: Every single upload is a "cold start" dynamic run.
 *   **Duplicates Allowed**: You can upload the exact same document 10 times. Since we tag the filename in GCS with a unique timestamp (`%Y%m%d-%H%M%S`), the system treats them as 10 independent ingestion jobs, creating 10 separate rows in the BigQuery ledger.
 *   **Human-in-the-loop Review**: For each upload, the system extracts the fields dynamically on-the-fly and presents them on the Streamlit screen. The data is *only* marked as approved and updated in BigQuery once you review it and click **Approve Extractions** (which sets `needs_review = False` for that specific unique file).
@@ -69,7 +69,7 @@ DoCX is an enterprise-grade ingestion portal that handles structured, semi-struc
     - This compiles an extended schema constraint on the fly, forcing Gemini to extract newly registered custom fields without restarting or redeploying any backend services.
 
 
-### Track 2: Document AI Track (Stable & Versioned Schemas)
+### 🤖 Track 2: Document AI Track (Stable & Versioned Schemas)
 *   **Schema-driven Execution**: Once we map and approve a schema for a specific document class (e.g., an `i9` schema for the `i9` class, or a `driver_license` schema for the `driver_license` class), the system will reuse that exact schema version for all future documents of that class.
 *   **Schema Lifecycle**: If a new document class comes in, we create a new schema. If an existing class is uploaded, it uses the existing, registered schema.
 *   **Hybrid Ingestion Loop**:
@@ -81,19 +81,33 @@ DoCX is an enterprise-grade ingestion portal that handles structured, semi-struc
 
 ---
 
-## 4. Confidence Calculations & HITL
+## 4. ⚖️ Confidence Calculations & HITL
 
-### Field-Level vs. Overall Confidence
-*   **Field-Level (DocAI)**: Document AI returns a confidence score (from `0.0` to `1.0`) for each extracted key-value pair based on classification and OCR read accuracy. If a schema field is missing, it defaults to a confidence of `1.0` (with a blank value) to preserve layout.
-*   **Overall Confidence (DocAI)**: Calculated as the mathematical average of the **Splitter classification confidence scores** across all partitioned sub-documents:
-    $$\text{Overall Confidence} = \frac{\sum \text{Splitter Chunk Confidences}}{\text{Total Document Chunks}}$$
-    In Python:
+For the Document AI Pipeline, the confidence scores are resolved at two distinct levels—**Field-Level Extraction Confidence** and **Overall Document Confidence**—using the following logic:
+
+### 🔑 1. Field-Level Confidence Score (Extraction Model)
+When a specialized Document AI Custom Extractor runs on a document chunk (like an I-9 form), the model uses machine learning to locate and read values:
+*   For each extracted field (e.g., `employee_last_name`), Document AI returns a `confidence` float (typically between `0.0` and `1.0`).
+*   This score represents the model's certainty regarding both **entity classification** (whether it correctly mapped the field label) and **OCR text reading** (whether it read the characters accurately).
+*   **Defaulting**: If a field defined in the schema is not found/extracted on the document, our code inserts a blank value with a default confidence of `1.0` to preserve the structure in the UI.
+
+### 🌐 2. Overall Confidence Score (Splitter Model)
+In our current code implementation, the `overall_confidence` for the Document AI track is calculated using the **Custom Splitter** classification scores:
+1.  **Splitter Classification**: The incoming document package is first sent to the Custom Splitter. It identifies page ranges and classes (e.g., Pages 1–2 are `i9_form` with `0.98` confidence; Page 3 is a `utility_bill` with `0.92` confidence).
+2.  **Tracking Confidence**: For each identified chunk, the code takes the splitter's classification confidence:
+    ```python
+    confidence = entity.confidence  # E.g., 0.98 and 0.92
+    ```
+    Then, it computes the mathematical average across all identified sub-document chunks:
     ```python
     row_to_insert["overall_confidence"] = (total_confidence / entity_count) if entity_count > 0 else 1.0
     ```
-*   **Gemini Confidence**: Gemini self-assesses its extraction accuracy at generation time, outputting a float value directly in the structured JSON schema.
 
-### Auditor Quarantine & Release Flow
+### 🧠 3. Gemini Confidence & Judge LLM Extension
+*   Gemini self-assesses its extraction accuracy at generation time, outputting a float value directly in the structured JSON schema.
+*   **Judge LLM Extension (Gemini 3.5 Pro)**: For advanced verification, the architecture can be extended by routing Gemini's extraction output through a secondary independent **Judge LLM (powered by Gemini 3.5 Pro)**. The Judge LLM reviews the extracted JSON payload against the raw document context, performing semantic assertions and calculating a calibrated evaluation score to trigger HITL quarantines.
+
+### 🔒 Auditor Quarantine & Release Flow
 *   **Sync Copy to GCS**: If `overall_confidence < 0.90` (configured via `CONFIDENCE_THRESHOLD`), the row is marked as `needs_review = True`, and the original file is duplicated into the GCS Quarantine Bucket (`REVIEW_BUCKET_NAME`).
 *   **GCS Review Ledger CSV**: A reporting sync system automatically updates `audit_ledgers/needs_review_ledger.csv` in the quarantine bucket when a file is flagged or released. 
 *   **Console Links**: Instead of public pre-signed URLs, the ledger includes secure, authenticated **Google Cloud Console Detail Links**, enforcing enterprise IAM credentials.
@@ -101,7 +115,7 @@ DoCX is an enterprise-grade ingestion portal that handles structured, semi-struc
 
 ---
 
-## 5. Technical Considerations & Infrastructure Constraints
+## 5. 🛠️ Technical Considerations & Infrastructure Constraints
 
 *   **Cloud Function Timeout & Memory limits**:
     *   Processing massive (10–100MB) multi-page TIFF packages exceeds default Cloud Function container limits.

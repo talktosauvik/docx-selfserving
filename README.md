@@ -1,29 +1,38 @@
-# Equifax DoCX: Self-Service Intelligent Ingestion Design Document
+# 📄 Equifax DoCX: Self-Service Intelligent Document Processing Platform
 
-This document outlines the detailed system design, ingestion tracks, data flows, and technical infrastructure constraints of the **DoCX** platform.
+An enterprise-grade, highly scalable self-service document processing accelerator powered by **Google Cloud Agentic AI, Google Cloud Document AI, and Gemini**.
 
 ---
 
-## 1. End-to-End System Architecture
+## 1. 🎯 Strategic Context & Vision
 
-DoCX is an enterprise-grade ingestion portal that handles structured, semi-structured, and handwritten document packages through two decoupled execution tracks:
+The **DoCX** initiative is an enterprise-wide effort at Equifax to build a unified document processing service capable of handling fixed-format, semi-structured, and handwritten documents across multiple business units (including Equifax EWS, USIS dispute teams, government/employer services, and internal market sentiment analysis teams).
 
-![Equifax DoCX System Architecture](/usr/local/google/home/iamsouvik/EFX-DocX-Selfserving/docx_system_architecture_detailed.png)
+### 🏆 Why Google Must Win
+Equifax has historically faced an IT-heavy bottleneck, requiring **3–9 months** to onboard and support any new document type. They are currently exploring competitor AI solutions (such as *kunfu.ai* and other LLM providers) who are promising higher accuracy and faster onboarding. To secure both the current Document AI workload and future Gemini enterprise workloads, this platform demonstrates a **100% self-service onboarding engine** that enables business users to onboard new document types in minutes rather than months, with configurable accuracy thresholds and automated Human-in-the-Loop (HITL) routing.
 
-### End-to-End Business Workflow (Steps 01-07)
-*   **01 Request**: The Equifax Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
-*   **02 Ingest**: The portal triggers the ingestion engine, routing the raw documents to the **Generate Schema** agent to compile the dynamic extraction schema constraints (using Gemini Controlled Generation or Doc AI schema parsing).
-*   **03 Extract**: The schema is passed to the **Extract Entities** agent (using specialized GenAI-powered processors or Gemini dynamic extraction) to extract structured values.
-*   **04 Validate**: The extracted values are sent to the **Generate Validation** agent to evaluate confidence scores and determine routing.
-*   **05 Engine Response**: The extraction engine returns the structured JSON and validation payload back to the Client Front-end.
-*   **06 User Review (Response)**: The portal displays the results to the user via the **Side-by-Side Review UI**, allowing them to inspect the original document preview side-by-side with the editable extracted fields.
-*   **07 Sign-off**: The user reviews the extractions and signs off:
+---
+
+## 2. 🏗️ End-to-End System Architecture
+
+The following diagram represents the self-service business user and processing workflow:
+
+![Equifax DoCX System Architecture](docx_system_architecture_detailed.png)
+
+### 🔄 End-to-End Business Workflow (Steps 01-07)
+*   **01 Request 📥**: The Equifax Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
+*   **02 Ingest ⚙️**: The portal triggers the ingestion engine, routing the raw documents to the **Generate Schema** agent to compile the dynamic extraction schema constraints (using Gemini Controlled Generation or Doc AI schema parsing).
+*   **03 Extract 🔍**: The schema is passed to the **Extract Entities** agent (using specialized GenAI-powered processors or Gemini dynamic extraction) to extract structured values.
+*   **04 Validate ⚖️**: The extracted values are sent to the **Generate Validation** agent to evaluate confidence scores and determine routing.
+*   **05 Engine Response 📤**: The extraction engine returns the structured JSON and validation payload back to the Client Front-end.
+*   **06 User Review (Response) 📂**: The portal displays the results to the user via the **Side-by-Side Review UI**, allowing them to inspect the original document preview side-by-side with the editable extracted fields.
+*   **07 Sign-off 🟢/🔴**: The user reviews the extractions and signs off:
     *   *Approve*: The finalized data is released and written to the *BigQuery Ingestion Ledger* (Move to Testing / Agentic Application).
     *   *Review*: If rejected or flagged for audit, the document is moved to the *GCS Quarantine Bucket* (HITL Review Bucket / Cloud Storage).
 
 ---
 
-## 2. Dual Ingestion Track Comparison
+## 3. ⚡ Dual Ingestion Track Comparison
 
 | Dimension | Document AI Track (Stable/Versioned) | Gemini Track (Dynamic/On-the-Fly) |
 | :--- | :--- | :--- |
@@ -37,63 +46,33 @@ DoCX is an enterprise-grade ingestion portal that handles structured, semi-struc
 
 ---
 
-## 3. Ingestion Track Deep Dive
+## 4. ⚖️ Confidence Calculations & HITL
 
-### Track 1: Gemini Track (Dynamic On-the-Fly Processing)
-*   **Prompt-driven Execution**: Every single upload is a "cold start" dynamic run.
-*   **Duplicates Allowed**: You can upload the exact same document 10 times. Since we tag the filename in GCS with a unique timestamp (`%Y%m%d-%H%M%S`), the system treats them as 10 independent ingestion jobs, creating 10 separate rows in the BigQuery ledger.
-*   **Human-in-the-loop Review**: For each upload, the system extracts the fields dynamically on-the-fly and presents them on the Streamlit screen. The data is *only* marked as approved and updated in BigQuery once you review it and click **Approve Extractions** (which sets `needs_review = False` for that specific unique file).
-*   **Repetition Loop Safeguards**: Under complex dynamic schemas, smaller models can hit repetition loops. To prevent this, the code dynamically appends cleaning instructions to every string field description:
-    > `Extract only actual typed or handwritten text. Do NOT include printed underlines, repeating underscores (e.g. '_ _ _'), or blank filler lines. If blank, set to null.`
-*   **Pydantic Dynamic Schema Compilation**: 
-    - Rather than sending the entire, large, static `ConsolidatedResponseModel` to Vertex AI (which would hit response schema limits or cause reasoning dilution), the backend dynamically constructs a Pydantic model namespace at runtime:
-      ```python
-      # Isolates schema to only include the active document class
-      annotations = {field_name: Optional[extended_model_class]}
-      dict_fields = {field_name: Field(None, alias=alias) if alias else None}
-      namespace = {'__annotations__': annotations, **dict_fields}
-      DynamicExtractedDataModel = type('DynamicExtractedDataModel', (BaseModel,), namespace)
-      ```
-    - This forces Vertex AI to return a JSON structure restricted *only* to the specific active document class, achieving **Controlled Generation** and guaranteeing structural validation.
-*   **Custom Field Registration & Dynamic Subclassing**:
-    - The platform supports a fully self-service field onboarding loop. When a new custom field (e.g., `audit_custom_field_1`) is added by an auditor via the frontend, it is registered in the BigQuery `custom_fields_registry` table.
-    - During subsequent extractions, the backend queries this registry and dynamically subclasses the base model class using Python's standard `type()` function:
-      ```python
-      # Dynamically extends base model with custom fields retrieved from BQ
-      sub_annotations = {cf: Optional[str] for cf in custom_fields}
-      sub_dict_fields = {cf: Field(None, description=f"Custom field: {cf}") for cf in custom_fields}
-      new_annotations = {**model_class.__annotations__, **sub_annotations}
-      extended_namespace = {'__annotations__': new_annotations, **sub_dict_fields}
-      extended_model_class = type(f"Dynamic_{model_class.__name__}", (model_class,), extended_namespace)
-      ```
-    - This compiles an extended schema constraint on the fly, forcing Gemini to extract newly registered custom fields without restarting or redeploying any backend services.
+For the Document AI Pipeline, the confidence scores are resolved at two distinct levels—**Field-Level Extraction Confidence** and **Overall Document Confidence**—using the following logic:
 
+### 🔑 1. Field-Level Confidence Score (Extraction Model)
+When a specialized Document AI Custom Extractor runs on a document chunk (like an I-9 form), the model uses machine learning to locate and read values:
+*   For each extracted field (e.g., `employee_last_name`), Document AI returns a `confidence` float (typically between `0.0` and `1.0`).
+*   This score represents the model's certainty regarding both **entity classification** (whether it correctly mapped the field label) and **OCR text reading** (whether it read the characters accurately).
+*   **Defaulting**: If a field defined in the schema is not found/extracted on the document, our code inserts a blank value with a default confidence of `1.0` to preserve the structure in the UI.
 
-### Track 2: Document AI Track (Stable & Versioned Schemas)
-*   **Schema-driven Execution**: Once we map and approve a schema for a specific document class (e.g., an `i9` schema for the `i9` class, or a `driver_license` schema for the `driver_license` class), the system will reuse that exact schema version for all future documents of that class.
-*   **Schema Lifecycle**: If a new document class comes in, we create a new schema. If an existing class is uploaded, it uses the existing, registered schema.
-*   **Hybrid Ingestion Loop**:
-    1.  **Split & Partition**: The Custom Splitter scans the uploaded file and partitions the pages into classes (e.g., Pages 1–2 = `dispute_letter`, Page 3 = `utility_bill`, and Page 4 = `1099-form` which is completely new).
-    2.  **Extraction Resolution**:
-        *   **Warm Start (Existing Classes)**: The backend finds that their processors already exist. It bypasses schema generation and executes extraction immediately (`DoCX-{class_name}` processor reuse - fast extraction).
-        *   **Cold Start (New Class)**: The backend detects that no processor exists for this class (e.g., `1099-form`). It dynamically creates the processor endpoint, configures its dataset, generates its schema using the document layout template, and updates the processor's `datasetSchema` on the fly.
-    3.  **Unified Results**: Extractions for all classes are merged and stored in BigQuery. The Streamlit UI will automatically display a new tab for each class (e.g. `📂 1099-Form`) alongside the existing tabs!
-
----
-
-## 4. Confidence Calculations & HITL
-
-### Field-Level vs. Overall Confidence
-*   **Field-Level (DocAI)**: Document AI returns a confidence score (from `0.0` to `1.0`) for each extracted key-value pair based on classification and OCR read accuracy. If a schema field is missing, it defaults to a confidence of `1.0` (with a blank value) to preserve layout.
-*   **Overall Confidence (DocAI)**: Calculated as the mathematical average of the **Splitter classification confidence scores** across all partitioned sub-documents:
-    $$\text{Overall Confidence} = \frac{\sum \text{Splitter Chunk Confidences}}{\text{Total Document Chunks}}$$
-    In Python:
+### 🌐 2. Overall Confidence Score (Splitter Model)
+In our current code implementation, the `overall_confidence` for the Document AI track is calculated using the **Custom Splitter** classification scores:
+1.  **Splitter Classification**: The incoming document package is first sent to the Custom Splitter. It identifies page ranges and classes (e.g., Pages 1–2 are `i9_form` with `0.98` confidence; Page 3 is a `utility_bill` with `0.92` confidence).
+2.  **Tracking Confidence**: For each identified chunk, the code takes the splitter's classification confidence:
+    ```python
+    confidence = entity.confidence  # E.g., 0.98 and 0.92
+    ```
+    Then, it computes the mathematical average across all identified sub-document chunks:
     ```python
     row_to_insert["overall_confidence"] = (total_confidence / entity_count) if entity_count > 0 else 1.0
     ```
-*   **Gemini Confidence**: Gemini self-assesses its extraction accuracy at generation time, outputting a float value directly in the structured JSON schema.
 
-### Auditor Quarantine & Release Flow
+### 🧠 3. Gemini Confidence & Judge LLM Extension
+*   Gemini self-assesses its extraction accuracy at generation time, outputting a float value directly in the structured JSON schema.
+*   **Judge LLM Extension (Gemini 3.5 Pro)**: For advanced verification, the architecture can be extended by routing Gemini's extraction output through a secondary independent **Judge LLM (powered by Gemini 3.5 Pro)**. The Judge LLM reviews the extracted JSON payload against the raw document context, performing semantic assertions and calculating a calibrated evaluation score to trigger HITL quarantines.
+
+### 🔒 Auditor Quarantine & Release Flow
 *   **Sync Copy to GCS**: If `overall_confidence < 0.90` (configured via `CONFIDENCE_THRESHOLD`), the row is marked as `needs_review = True`, and the original file is duplicated into the GCS Quarantine Bucket (`REVIEW_BUCKET_NAME`).
 *   **GCS Review Ledger CSV**: A reporting sync system automatically updates `audit_ledgers/needs_review_ledger.csv` in the quarantine bucket when a file is flagged or released. 
 *   **Console Links**: Instead of public pre-signed URLs, the ledger includes secure, authenticated **Google Cloud Console Detail Links**, enforcing enterprise IAM credentials.
@@ -101,7 +80,63 @@ DoCX is an enterprise-grade ingestion portal that handles structured, semi-struc
 
 ---
 
-## 5. Technical Considerations & Infrastructure Constraints
+## 5. 🚀 Step-by-Step Deployment Guide
+
+Follow these steps to deploy the serverless backend Cloud Function and the frontend Streamlit portal.
+
+### 📋 Prerequisites
+1.  Ensure you have `gcloud` CLI installed and authenticated to your GCP Project.
+2.  Python 3.11 environment installed.
+
+### ⚙️ Step 1: Initialize GCP GCS Buckets and BigQuery Ledger
+Before deploying resources, run the setup scripts to bootstrap the Storage buckets and BigQuery dataset schema:
+
+```bash
+# Set up environment variables
+export GCP_PROJECT_ID="your-project-id"
+export INPUT_BUCKET_NAME="your-input-bucket-name"
+export REVIEW_BUCKET_NAME="your-review-bucket-name"
+export BQ_DATASET="docx_dataset"
+export BQ_TABLE="extraction_ledger"
+
+# Run setup scripts
+python3 backend/setup_gcs.py
+python3 backend/setup_bigquery.py
+```
+
+### ⚡ Step 2: Deploy the Orchestrator Cloud Function
+Deploy `backend/main.py` as a Gen 2 Eventarc-triggered Cloud Function. Ensure you provision the memory to at least `1Gi` and timeout to `540` to allow splitting/extracting multi-page TIFF packages:
+
+```bash
+gcloud functions deploy process_docx \
+  --gen2 \
+  --runtime=python311 \
+  --region=us-central1 \
+  --source=./backend \
+  --entry-point=process_docx \
+  --trigger-event-type=google.cloud.storage.object.v1.finalized \
+  --trigger-event-filters="bucket=${INPUT_BUCKET_NAME}" \
+  --memory=1Gi \
+  --timeout=540s \
+  --set-env-vars GCP_PROJECT_ID="${GCP_PROJECT_ID}",REVIEW_BUCKET_NAME="${REVIEW_BUCKET_NAME}",BQ_DATASET="${BQ_DATASET}",BQ_TABLE="${BQ_TABLE}",CONFIDENCE_THRESHOLD="0.90",DOCAI_LOCATION="us"
+```
+
+### 🌐 Step 3: Deploy the Streamlit Portal to Cloud Run
+Build and run the Streamlit frontend as a Docker container hosted on serverless Cloud Run. Cloud Run automatically picks up the `frontend/Dockerfile` and exposes port `8080`:
+
+```bash
+gcloud run deploy docx-portal \
+  --source=./frontend \
+  --region=us-central1 \
+  --allow-unauthenticated \
+  --set-env-vars INPUT_BUCKET_NAME="${INPUT_BUCKET_NAME}",GCP_PROJECT="${GCP_PROJECT_ID}",BQ_DATASET="${BQ_DATASET}",BQ_TABLE="${BQ_TABLE}",REVIEW_BUCKET_NAME="${REVIEW_BUCKET_NAME}",DOCAI_LOCATION="us"
+```
+
+Once the terminal outputs the Service URL, copy and open it in your browser to access the portal!
+
+---
+
+## 6. 🛠️ Technical Considerations & Infrastructure Constraints
 
 *   **Cloud Function Timeout & Memory limits**:
     *   Processing massive (10–100MB) multi-page TIFF packages exceeds default Cloud Function container limits.
