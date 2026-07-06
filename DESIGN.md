@@ -11,8 +11,14 @@ DoCX is an enterprise-grade ingestion portal that handles structured, semi-struc
 ![DoCX System Architecture](docx_system_architecture_detailed.png)
 
 ### 🔄 End-to-End Business Workflow (Steps 01-07)
-*   **01 Request 📥**: The Business User uploads a document package via the Streamlit Portal interface by selecting the Business Unit, Document Class, Ingestion Track (Gemini or DocAI), and uploading the files.
-*   **02 Ingest ⚙️**: The portal triggers the ingestion engine, routing the raw documents to the **Generate Schema** agent to compile the dynamic extraction schema constraints (using Gemini Controlled Generation or Doc AI schema parsing).
+*   **01 Request 📥**: The Business User uploads a document package via the Streamlit Portal interface (e.g., uploading an I-9 form, dispute package, or utility bill), choosing the Ingestion Track.
+*   **02 Ingest (Dynamic Classification & Partitioning) ⚙️**: The portal triggers the ingestion engine. For the Document AI track, a **Custom Splitter** powered by a GenAI-based processor runs in the background to dynamically identify document classes and resolve page boundaries:
+    1.  **Splitter Classification**: The incoming package is scanned to identify page ranges and classes (e.g., Pages 1–2 mapped as `i9_form` with `0.98` confidence, Page 3 as `utility_bill` with `0.92` confidence).
+    2.  **Split & Partition**: The splitter partitions the file into distinct sub-documents (e.g., pages 1–2 = `dispute_letter`, page 3 = `utility_bill`, and page 4 = `1099-form` which is completely new).
+    3.  **Extraction Resolution (Hybrid Loop)**:
+        *   *Existing Classes (Warm Start)*: If the processor for the class already exists (e.g. `dispute_letter`), the backend bypasses schema generation and executes extraction immediately.
+        *   *New Class (Cold Start)*: If the class is new (e.g. `1099-form`), the backend dynamically instantiates a new Custom Extractor, configures its dataset, generates the schema version using the document layout template, and updates the processor's active dataset schema.
+    4.  **Unified Results**: Extractions from all partitioned sub-documents are merged into a single payload. The Streamlit UI dynamically renders individual tabs for each class (e.g., 📂 `1099-Form`) alongside existing classes.
 *   **03 Extract 🔍**: The schema is passed to the **Extract Entities** agent (using specialized GenAI-powered processors or Gemini dynamic extraction) to extract structured values.
 *   **04 Validate ⚖️**: The extracted values are sent to the **Generate Validation** agent to evaluate confidence scores and determine routing.
 *   **05 Engine Response 📤**: The extraction engine returns the structured JSON and validation payload back to the Client Front-end.
